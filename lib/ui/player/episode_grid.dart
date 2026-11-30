@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 
 import '../../models.dart';
 import '../detail/detail_routes.dart';
+import '../episode_label_layout.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 
 const _cellHeight = 48.0;
-const _descriptiveCellHeight = 52.0;
 const _cellGap = 8.0;
 const _listTop = 14.0;
 
@@ -59,7 +59,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   double _gridWidth = 0;
   double _gridHeight = 0;
   int _columns = 5;
-  double _activeCellHeight = _cellHeight;
+  List<double> _rowHeights = const [];
   int _revealed = -1;
   String _selectedRoute = '';
 
@@ -130,28 +130,45 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       (_headerKey.currentContext?.size?.height ?? 0) +
       (_routeBarKey.currentContext?.size?.height ?? 0);
 
-  double get _rowExtent => _activeCellHeight + _cellGap;
+  double get _contentWidth => max(0.0, _gridWidth - widget.inset * 2);
 
-  double get _cellWidth =>
-      (_gridWidth - widget.inset * 2 - _cellGap * (_columns - 1)) / _columns;
+  double get _cellWidth => _columns <= 1
+      ? _contentWidth
+      : max(0.0, (_contentWidth - _cellGap * (_columns - 1)) / _columns);
+
+  double _rowsHeightBefore(int row) {
+    var y = 0.0;
+    for (var index = 0; index < row && index < _rowHeights.length; index++) {
+      y += _rowHeights[index] + _cellGap;
+    }
+    return y;
+  }
+
+  int _rowForY(double y) {
+    var cursor = 0.0;
+    for (var index = 0; index < _rowHeights.length; index++) {
+      final next = cursor + _rowHeights[index] + _cellGap;
+      if (y < next) return index;
+      cursor = next;
+    }
+    return max(0, _rowHeights.length - 1);
+  }
 
   int? _hit(Offset point, {bool exact = false}) {
     final (_, _, entries) = _resolveEntries();
-    if (entries.isEmpty || !_scroll.hasClients) return null;
+    if (entries.isEmpty || !_scroll.hasClients || _rowHeights.isEmpty) {
+      return null;
+    }
     final pitch = _cellWidth + _cellGap;
     final x = point.dx - widget.inset;
     final y = point.dy + _scroll.offset - _top;
     if (exact &&
-        (x < 0 ||
-            y < 0 ||
-            x >= pitch * _columns ||
-            x % pitch > _cellWidth ||
-            y % _rowExtent > _activeCellHeight)) {
+        (x < 0 || y < 0 || x >= pitch * _columns || x % pitch > _cellWidth)) {
       return null;
     }
-    final rows = (entries.length / _columns).ceil();
+    final row = _rowForY(max(0.0, y)).clamp(0, _rowHeights.length - 1);
+    if (exact && y - _rowsHeightBefore(row) > _rowHeights[row]) return null;
     final column = (x / pitch).floor().clamp(0, _columns - 1);
-    final row = (y / _rowExtent).floor().clamp(0, rows - 1);
     final pos = row * _columns + column;
     if (pos < entries.length) return entries[pos].index;
     return exact ? null : entries.last.index;
@@ -244,15 +261,17 @@ class _EpisodeGridState extends State<EpisodeGrid> {
     if (!mounted || !_scroll.hasClients || widget.current < 0) return;
     final (_, _, entries) = _resolveEntries();
     final pos = entries.indexWhere((e) => e.index == widget.current);
-    if (pos < 0) return;
-    final top = _top + pos ~/ _columns * _rowExtent;
+    if (pos < 0 || _rowHeights.isEmpty) return;
+    final row = pos ~/ _columns;
+    if (row >= _rowHeights.length) return;
+    final cellHeight = _rowHeights[row];
+    final top = _top + _rowsHeightBefore(row);
     final position = _scroll.position;
     final view = position.viewportDimension;
-    if (top >= position.pixels &&
-        top + _activeCellHeight <= position.pixels + view) {
+    if (top >= position.pixels && top + cellHeight <= position.pixels + view) {
       return;
     }
-    final target = (top - (view - _activeCellHeight) / 3).clamp(
+    final target = (top - (view - cellHeight) / 3).clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
@@ -269,27 +288,53 @@ class _EpisodeGridState extends State<EpisodeGrid> {
     }
   }
 
+  void _layoutRows(
+    List<RouteEntry> entries,
+    bool descriptive,
+    TextScaler scaler,
+  ) {
+    final contentWidth = _contentWidth;
+    if (descriptive) {
+      _columns = descriptiveEpisodeColumns(contentWidth, gap: _cellGap);
+    } else {
+      final minWidth = widget.minCellWidth ?? 56.0;
+      final fitted = contentWidth <= 0
+          ? 1
+          : ((contentWidth + _cellGap) / (minWidth + _cellGap)).floor();
+      _columns = max(widget.minCellWidth != null ? 1 : 4, fitted).clamp(1, 8);
+    }
+    final rows = entries.isEmpty ? 0 : (entries.length / _columns).ceil();
+    if (!descriptive) {
+      final height = (scaler.scale(14) + 28).clamp(_cellHeight, 64.0);
+      _rowHeights = List<double>.filled(rows, height);
+      return;
+    }
+    _rowHeights = descriptiveEpisodeRowHeights(
+      labels: [for (final entry in entries) entry.label],
+      columns: _columns,
+      cellWidth: _cellWidth,
+      textScaler: scaler,
+      styleFor: (index) => descriptiveEpisodeTextStyle(
+        color: const Color(0xFF000000),
+        fontWeight: entries[index].index == widget.current
+            ? FontWeight.w700
+            : FontWeight.w500,
+      ),
+      reservedWidth: (index) => entries[index].index == widget.current
+          ? descriptiveEpisodeIconReserve
+          : 0,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       _gridWidth = constraints.maxWidth;
       _gridHeight = constraints.maxHeight;
       final (routes, routeName, entries) = _resolveEntries();
-      final descriptive = entries.any(
-        (e) => e.label.length > 4 || RegExp(r'[^0-9]').hasMatch(e.label),
-      );
+      final descriptive = episodesUseDescriptiveLayout(entries);
       final scaler = MediaQuery.textScalerOf(context);
-      _activeCellHeight = descriptive
-          ? (scaler.scale(13) * 2.4 + 20).clamp(_descriptiveCellHeight, 78.0)
-          : (scaler.scale(14) + 28).clamp(_cellHeight, 64.0);
-      final effectiveMinWidth =
-          widget.minCellWidth ?? (descriptive ? 148.0 : 56.0);
-      _columns = max(
-        widget.minCellWidth != null || descriptive ? 1 : 4,
-        ((_gridWidth - widget.inset * 2 + _cellGap) /
-                (effectiveMinWidth + _cellGap))
-            .floor(),
-      ).clamp(1, descriptive ? 6 : 8);
+      _layoutRows(entries, descriptive, scaler);
       if (_revealed != widget.current) {
         final animate = _revealed >= 0;
         _revealed = widget.current;
@@ -298,52 +343,54 @@ class _EpisodeGridState extends State<EpisodeGrid> {
         );
       }
       final selecting = widget.selecting;
-      final rows = SliverFixedExtentList(
-        itemExtent: _rowExtent,
+      final rows = SliverList(
         delegate: SliverChildBuilderDelegate(
-          childCount: (entries.length / _columns).ceil(),
+          childCount: _rowHeights.length,
           (context, row) => Padding(
             padding: const EdgeInsets.only(bottom: _cellGap),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: _cellGap,
-              children: [
-                for (
-                  var pos = row * _columns;
-                  pos < (row + 1) * _columns;
-                  pos++
-                )
-                  Expanded(
-                    child: pos < entries.length
-                        ? () {
-                            final item = entries[pos];
-                            final index = item.index;
-                            return _EpisodeCell(
-                              episode: item.episode,
-                              label: item.label,
-                              descriptive: descriptive,
-                              current: index == widget.current,
-                              watched: index < widget.current,
-                              selected: selecting
-                                  ? _selected.contains(index)
-                                  : null,
-                              marker: widget.downloaded.contains(index)
-                                  ? Icons.check_rounded
-                                  : widget.downloading.contains(index)
-                                  ? Icons.arrow_downward_rounded
-                                  : null,
-                              onPressed: _locked(index)
-                                  ? null
-                                  : !selecting
-                                  ? () => widget.onPick(index)
-                                  : widget.touch
-                                  ? () => _toggle(index)
-                                  : null,
-                            );
-                          }()
-                        : const SizedBox.shrink(),
-                  ),
-              ],
+            child: SizedBox(
+              height: _rowHeights[row],
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: _cellGap,
+                children: [
+                  for (
+                    var pos = row * _columns;
+                    pos < (row + 1) * _columns;
+                    pos++
+                  )
+                    Expanded(
+                      child: pos < entries.length
+                          ? () {
+                              final item = entries[pos];
+                              final index = item.index;
+                              return _EpisodeCell(
+                                episode: item.episode,
+                                label: item.label,
+                                descriptive: descriptive,
+                                current: index == widget.current,
+                                watched: index < widget.current,
+                                selected: selecting
+                                    ? _selected.contains(index)
+                                    : null,
+                                marker: widget.downloaded.contains(index)
+                                    ? Icons.check_rounded
+                                    : widget.downloading.contains(index)
+                                    ? Icons.arrow_downward_rounded
+                                    : null,
+                                onPressed: _locked(index)
+                                    ? null
+                                    : !selecting
+                                    ? () => widget.onPick(index)
+                                    : widget.touch
+                                    ? () => _toggle(index)
+                                    : null,
+                              );
+                            }()
+                          : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -501,45 +548,76 @@ class _EpisodeCell extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: descriptive ? 10 : 4,
-                      vertical: descriptive ? 4 : 2,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
-                      children: [
-                        if (current)
-                          Icon(
-                            Icons.equalizer_rounded,
-                            size: 14,
-                            color: foreground,
-                          ),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: descriptive ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: descriptive ? 12.5 : 15,
-                              height: descriptive ? 1.2 : 1.0,
-                              fontWeight: current
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: foreground,
-                              fontFeatures: descriptive
-                                  ? null
-                                  : const [FontFeature.tabularFigures()],
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: descriptive
+                        ? descriptiveEpisodeHorizontalPadding
+                        : 4,
+                    vertical: descriptive
+                        ? descriptiveEpisodeVerticalPadding
+                        : 2,
+                  ),
+                  child: descriptive
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (current) ...[
+                              Icon(
+                                Icons.equalizer_rounded,
+                                size: 14,
+                                color: foreground,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Expanded(
+                              child: Text(
+                                label,
+                                softWrap: true,
+                                textAlign: TextAlign.start,
+                                style: descriptiveEpisodeTextStyle(
+                                  color: foreground,
+                                  fontWeight: current
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
                             ),
+                          ],
+                        )
+                      : Center(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: [
+                              if (current)
+                                Icon(
+                                  Icons.equalizer_rounded,
+                                  size: 14,
+                                  color: foreground,
+                                ),
+                              Flexible(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    height: 1,
+                                    fontWeight: current
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: foreground,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
                 ),
                 if (marker case final marker?)
                   Positioned(

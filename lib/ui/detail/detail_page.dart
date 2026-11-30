@@ -27,6 +27,7 @@ import '../widgets/stage_backdrop.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
 import '../widgets/swipe_switch.dart';
+import 'detail_episode_grid.dart';
 import 'detail_metrics.dart';
 import 'detail_routes.dart';
 import 'season_strip.dart';
@@ -1497,83 +1498,12 @@ class _DetailPageState extends State<DetailPage> {
               label: compactEpisodeLabel(episode.title, episode.number),
             ),
         ];
-    final descriptive = entries.any(
-      (entry) =>
-          isNetdiskEpisode(entry.episode) ||
-          entry.label.length > 4 ||
-          isDescriptiveEpisodeLabel(entry.label, entry.episode.number),
-    );
-    final formFactor = AppScope.formFactorOf(context);
-    final television = AppScope.of(context).television;
-    final extent = descriptive
-        ? math.max(
-            television ? 64.0 : 54.0,
-            MediaQuery.textScalerOf(context).scale(m.cellText) * 2 + 22,
-          )
-        : math.max(
-            m.cell,
-            MediaQuery.textScalerOf(context).scale(m.cellText) + 28,
-          );
-    Widget cell(int offset) {
-      final entry = entries[offset];
-      final index = entry.index;
-      final episode = entry.episode;
-      return _EpisodeCell(
-        key: index == current
-            ? _currentEpisode
-            : ValueKey('episode-$index-${episode.number}'),
-        episode: episode,
-        label: entry.label,
-        descriptive: descriptive,
-        metrics: m,
-        current: index == current,
-        watched: current != null && index < current,
-        onPressed: () => _play(index),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = descriptive
-            ? (formFactor == FormFactor.phone
-                  ? 2
-                  : math.max(
-                      2,
-                      ((constraints.maxWidth + m.cellGap) /
-                              ((television ? 210.0 : 168.0) + m.cellGap))
-                          .floor(),
-                    ))
-            : m.columnsFor(constraints.maxWidth);
-        final fade = Motion.of(context, Motion.medium);
-        return TweenAnimationBuilder<double>(
-          tween: Tween(begin: fade == Duration.zero ? 1 : 0, end: 1),
-          duration: fade,
-          curve: Motion.standard,
-          builder: (context, value, child) =>
-              Opacity(opacity: value, child: child),
-          child: Column(
-            spacing: m.cellGap,
-            children: [
-              for (var row = 0; row < entries.length; row += columns)
-                SizedBox(
-                  height: extent,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: m.cellGap,
-                    children: [
-                      for (var offset = row; offset < row + columns; offset++)
-                        Expanded(
-                          child: offset < entries.length
-                              ? cell(offset)
-                              : const SizedBox.shrink(),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
+    return DetailEpisodeGrid(
+      entries: entries,
+      metrics: m,
+      currentIndex: current,
+      currentKey: _currentEpisode,
+      onPick: _play,
     );
   }
 }
@@ -1630,150 +1560,6 @@ class _GroupChip extends StatelessWidget {
             ),
     );
   }
-}
-
-class _EpisodeCell extends StatelessWidget {
-  const _EpisodeCell({
-    super.key,
-    required this.episode,
-    required this.label,
-    required this.descriptive,
-    required this.metrics,
-    required this.current,
-    required this.watched,
-    required this.onPressed,
-  });
-  final Episode episode;
-  final String label;
-  final bool descriptive;
-  final DetailMetrics metrics;
-  final bool current;
-  final bool watched;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(metrics.cellRadius);
-    return FocusRing(
-      radius: metrics.cellRadius,
-      child: Semantics(
-        button: true,
-        label: '$label${episode.vip ? '，VIP' : ''}',
-        excludeSemantics: true,
-        child: Material(
-          color: current ? colors.primaryContainer : colors.surfaceContainer,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: descriptive ? 10 : 4,
-                      vertical: descriptive ? 6 : 2,
-                    ),
-                    child: Text(
-                      label,
-                      maxLines: descriptive ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: descriptive
-                            ? math.max(12, metrics.cellText - 1.5)
-                            : metrics.cellText,
-                        fontWeight: current
-                            ? FontWeight.w800
-                            : watched
-                            ? FontWeight.w400
-                            : FontWeight.w600,
-                        color: current
-                            ? colors.onPrimaryContainer
-                            : watched
-                            ? colors.onSurfaceVariant
-                            : colors.onSurface,
-                      ),
-                    ),
-                  ),
-                ),
-                if (current)
-                  Positioned(
-                    left: 6,
-                    bottom: 6,
-                    child: _NowPlayingBars(color: colors.primary),
-                  ),
-                if (episode.vip)
-                  Positioned(
-                    right: 5,
-                    top: 4,
-                    child: Text(
-                      'VIP',
-                      style: TextStyle(
-                        fontSize: metrics.cellText - 7,
-                        fontWeight: FontWeight.w800,
-                        color: dark ? vipGold : const Color(0xFFB08200),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NowPlayingBars extends StatefulWidget {
-  const _NowPlayingBars({required this.color});
-  final Color color;
-
-  @override
-  State<_NowPlayingBars> createState() => _NowPlayingBarsState();
-}
-
-class _NowPlayingBarsState extends State<_NowPlayingBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _controller,
-    builder: (context, _) {
-      final t = _controller.value * math.pi * 2;
-      double h(double phase) => 4 + 6 * (0.5 + 0.5 * math.sin(t + phase));
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        spacing: 2,
-        children: [
-          for (final phase in const [0.0, 1.8, 3.4])
-            Container(
-              width: 2.5,
-              height: h(phase),
-              decoration: BoxDecoration(
-                color: widget.color,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-        ],
-      );
-    },
-  );
 }
 
 class _DescriptionDialog extends StatefulWidget {

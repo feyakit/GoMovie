@@ -27,6 +27,13 @@ bool isDescriptiveEpisodeLabel(String rawLabel, int number) {
 String compactEpisodeLabel(String rawLabel, int number) =>
     isDescriptiveEpisodeLabel(rawLabel, number) ? rawLabel.trim() : '$number';
 
+bool episodesUseDescriptiveLayout(Iterable<RouteEntry> entries) => entries.any(
+  (entry) =>
+      isNetdiskEpisode(entry.episode) ||
+      entry.label.length > 4 ||
+      isDescriptiveEpisodeLabel(entry.label, entry.episode.number),
+);
+
 bool isNetdiskEpisode(Episode episode) {
   final videoUrl = (episode.raw['videoUrl'] as String? ?? '').trim();
   final source = (episode.raw['source'] as String? ?? '').trim();

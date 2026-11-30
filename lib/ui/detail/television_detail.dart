@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../episode_label_layout.dart';
 import '../widgets/cover_image.dart';
 import 'detail_routes.dart';
 import 'poster_glow.dart';
@@ -98,6 +99,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
   final _seasonKeys = <GlobalKey>[];
   final _routeKeys = <GlobalKey>[];
   final _rangeKeys = <GlobalKey>[];
+  final _episodeKeys = <GlobalKey>[];
   _Row _row = _Row.actions;
   int _action = 0;
   int? _season;
@@ -126,13 +128,14 @@ class TelevisionDetailState extends State<TelevisionDetail> {
             ),
         ];
 
-  bool get _descriptive => _entries.any(
-    (entry) =>
-        entry.label.length > 4 ||
-        isDescriptiveEpisodeLabel(entry.label, entry.episode.number),
-  );
+  bool get _descriptive => episodesUseDescriptiveLayout(_entries);
 
-  int get _activeColumns => _descriptive ? 4 : _columns;
+  int get _activeColumns {
+    if (!_descriptive) return _columns;
+    final width = MediaQuery.sizeOf(context).width - _inset * 2;
+    return descriptiveEpisodeColumns(width, gap: _columnGap, minCardWidth: 420);
+  }
+
   bool get _seasoned => _details.seasons.length > 1;
   bool get _ranged => _entries.length > (_descriptive ? 16 : 40);
 
@@ -261,8 +264,16 @@ class TelevisionDetailState extends State<TelevisionDetail> {
 
   bool _visible(int index) {
     if (index < _start || index >= _end) return false;
+    if (_descriptive) return true;
     final row = (index - _start) ~/ _activeColumns;
     return row == _top || row == _top + 1;
+  }
+
+  GlobalKey _episodeKey(int local) {
+    while (_episodeKeys.length <= local) {
+      _episodeKeys.add(GlobalKey());
+    }
+    return _episodeKeys[local];
   }
 
   void _move(VoidCallback change) {
@@ -469,6 +480,18 @@ class TelevisionDetailState extends State<TelevisionDetail> {
         )?.position.ensureVisible(box, alignment: .5, duration: _focusDuration),
       );
     }
+    final cell = _cell;
+    if (!_descriptive || _row != _Row.grid || cell == null) return;
+    if (cell < _start || cell >= _end) return;
+    final episode = _episodeKey(cell - _start).currentContext;
+    if (episode == null || !episode.mounted) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        episode,
+        alignment: .6,
+        duration: _focusDuration,
+      ),
+    );
   });
 
   GlobalKey _key(List<GlobalKey> keys, int index) {
@@ -1009,7 +1032,66 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     return (.3 * (3 - position)).clamp(0, 1);
   }
 
-  Widget _grid() {
+  Widget _grid() => _descriptive ? _descriptiveGrid() : _compactGrid();
+
+  Widget _descriptiveGrid() {
+    final current = _currentLocalIndex;
+    final width = math.max(0.0, MediaQuery.sizeOf(context).width - _inset * 2);
+    final columns = _activeColumns;
+    final cellWidth = columns <= 1
+        ? width
+        : math.max(0.0, (width - _columnGap * (columns - 1)) / columns);
+    final visible = _entries.sublist(_start, _end);
+    final heights = descriptiveEpisodeRowHeights(
+      labels: [for (final entry in visible) entry.label],
+      columns: columns,
+      cellWidth: cellWidth,
+      textScaler: MediaQuery.textScalerOf(context),
+      minHeight: _cellHeight,
+      styleFor: (index) => descriptiveEpisodeTextStyle(
+        color: const Color(0xFF000000),
+        fontSize: 13,
+        fontWeight: _start + index == current
+            ? FontWeight.w700
+            : FontWeight.w500,
+      ),
+      reservedWidth: (index) => _start + index == current ? 16 : 0,
+    );
+    return Column(
+      spacing: _rowGap,
+      children: [
+        for (var row = 0; row < heights.length; row++)
+          SizedBox(
+            height: heights[row],
+            child: Row(
+              spacing: _columnGap,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var column = 0; column < columns; column++)
+                  Expanded(
+                    child: switch (_start + row * columns + column) {
+                      final index when index < _end => _EpisodeTile(
+                        key: _episodeKey(index - _start),
+                        episode: _entries[index].episode,
+                        label: _entries[index].label,
+                        descriptive: true,
+                        height: heights[row],
+                        focused: _focused(_Row.grid) && _cell == index,
+                        current: index == current,
+                        watched: current != null && index < current,
+                        onTap: () => _tap(_Row.grid, index),
+                      ),
+                      _ => const SizedBox.shrink(),
+                    },
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _compactGrid() {
     final current = _currentLocalIndex;
     final focusedRow = _focused(_Row.grid);
     final columns = _activeColumns;
@@ -1122,6 +1204,7 @@ class _Surface extends StatelessWidget {
 
 class _EpisodeTile extends StatelessWidget {
   const _EpisodeTile({
+    super.key,
     required this.episode,
     required this.label,
     required this.descriptive,
@@ -1129,6 +1212,7 @@ class _EpisodeTile extends StatelessWidget {
     required this.current,
     required this.watched,
     required this.onTap,
+    this.height = _cellHeight,
   });
   final Episode episode;
   final String label;
@@ -1137,60 +1221,84 @@ class _EpisodeTile extends StatelessWidget {
   final bool current;
   final bool watched;
   final VoidCallback onTap;
+  final double height;
 
   @override
-  Widget build(BuildContext context) => _Surface(
-    focused: focused,
-    scale: descriptive ? 1.04 : 1.1,
-    color: Colors.white.withValues(alpha: .07),
-    radius: 8,
-    height: _cellHeight,
-    onTap: onTap,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        Center(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: descriptive ? 10 : 4),
-            child: Text(
-              label,
-              maxLines: descriptive ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: _text(
-                descriptive ? 13 : 17,
-                descriptive ? 17 : 22,
-                focused
-                    ? _focusText
-                    : current
-                    ? Colors.white
-                    : watched
-                    ? const Color(0xFF85859A)
-                    : const Color(0xFFD2D2DC),
-                current ? FontWeight.w700 : FontWeight.w500,
+  Widget build(BuildContext context) {
+    final color = focused
+        ? _focusText
+        : current
+        ? Colors.white
+        : watched
+        ? const Color(0xFF85859A)
+        : const Color(0xFFD2D2DC);
+    final weight = current ? FontWeight.w700 : FontWeight.w500;
+    return _Surface(
+      focused: focused,
+      scale: descriptive ? 1.04 : 1.1,
+      color: Colors.white.withValues(alpha: .07),
+      radius: 8,
+      height: height,
+      onTap: onTap,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              descriptive ? descriptiveEpisodeHorizontalPadding : 4,
+              descriptive ? descriptiveEpisodeVerticalPadding : 0,
+              descriptive
+                  ? descriptiveEpisodeHorizontalPadding + (current ? 16 : 0)
+                  : 4,
+              descriptive ? descriptiveEpisodeVerticalPadding : 0,
+            ),
+            child: descriptive
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      label,
+                      softWrap: true,
+                      textAlign: TextAlign.start,
+                      style: descriptiveEpisodeTextStyle(
+                        color: color,
+                        fontWeight: weight,
+                        fontSize: 13,
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: _text(17, 22, color, weight),
+                    ),
+                  ),
+          ),
+          if (current)
+            const Positioned(
+              top: 6,
+              right: 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _accent,
+                  shape: BoxShape.circle,
+                ),
+                child: SizedBox.square(dimension: 6),
               ),
             ),
-          ),
-        ),
-        if (current)
-          const Positioned(
-            top: 6,
-            right: 6,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: _accent, shape: BoxShape.circle),
-              child: SizedBox.square(dimension: 6),
+          if (episode.vip)
+            Positioned(
+              top: 4,
+              left: 6,
+              child: Text(
+                'VIP',
+                style: _text(9, 12, _scoreColor, FontWeight.w800),
+              ),
             ),
-          ),
-        if (episode.vip)
-          Positioned(
-            top: 4,
-            left: 6,
-            child: Text(
-              'VIP',
-              style: _text(9, 12, _scoreColor, FontWeight.w800),
-            ),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
