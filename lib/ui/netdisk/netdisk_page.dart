@@ -583,16 +583,10 @@ class _NetdiskPageState extends State<NetdiskPage> {
                     if (_episodes.isNotEmpty) const Divider(height: 1),
                     for (var i = 0; i < _episodes.length; i++) ...[
                       if (i > 0) const Divider(height: 1, indent: 52),
-                      ListTile(
-                        dense: true,
-                        leading: Text('${i + 1}'),
-                        title: Text(
-                          '${_episodes[i]['name'] ?? ''}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(_sizeText(_episodes[i]['size'])),
-                        trailing: const Icon(Icons.play_arrow_rounded),
+                      NetdiskFileRow(
+                        index: i,
+                        name: '${_episodes[i]['name'] ?? ''}',
+                        sizeLabel: _sizeText(_episodes[i]['size']),
                         onTap: () => _play(i),
                       ),
                     ],
@@ -606,14 +600,84 @@ class _NetdiskPageState extends State<NetdiskPage> {
     );
   }
 
-  static String _sizeText(Object? raw) {
-    final size = (raw as num?)?.toDouble() ?? 0;
-    if (size <= 0) return '';
-    if (size > 1024 * 1024 * 1024) {
-      return '${(size / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-    }
-    return '${(size / (1024 * 1024)).toStringAsFixed(0)} MB';
+  static String _sizeText(Object? raw) => netdiskSizeLabel(raw);
+}
+
+class NetdiskFileRow extends StatelessWidget {
+  const NetdiskFileRow({
+    super.key,
+    required this.index,
+    required this.name,
+    required this.sizeLabel,
+    required this.onTap,
+  });
+
+  final int index;
+  final String name;
+  final String sizeLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            SizedBox(
+              width: 28,
+              child: Text(
+                '${index + 1}',
+                style: TextStyle(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  Text(
+                    name,
+                    softWrap: true,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      height: 1.35,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (sizeLabel.isNotEmpty)
+                    Text(
+                      sizeLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Icon(Icons.play_arrow_rounded, color: colors.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
   }
+}
+
+String netdiskSizeLabel(Object? raw) {
+  final size = (raw as num?)?.toDouble() ?? 0;
+  if (size <= 0) return '';
+  if (size > 1024 * 1024 * 1024) {
+    return '${(size / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+  return '${(size / (1024 * 1024)).toStringAsFixed(0)} MB';
 }
 
 /// 显示二维码并轮询登录结果。

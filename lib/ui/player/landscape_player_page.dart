@@ -11,6 +11,7 @@ import '../../models.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
+import '../detail/detail_routes.dart';
 import '../detail/season_strip.dart';
 import '../downloads/download_actions.dart';
 import '../theme/app_theme.dart';
@@ -21,6 +22,7 @@ import 'cast_page.dart';
 import 'danmaku_overlay.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
+import 'playback_file_label.dart';
 import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'playback_sheets.dart';
@@ -764,8 +766,10 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final bottomInset = padding.bottom;
     final availableWidth = (MediaQuery.sizeOf(context).width - left - right)
         .clamp(0.0, 4000.0);
-    final headerHeight = (MediaQuery.textScalerOf(context).scale(28) + 28)
-        .clamp(56.0, 84.0);
+    final fileName = descriptiveEpisodeName(session.episode);
+    final headerHeight = fileName == null
+        ? (MediaQuery.textScalerOf(context).scale(28) + 28).clamp(56.0, 84.0)
+        : null;
     final compactTop = availableWidth < 540;
     final showSkips = availableWidth >= 520;
     final showFit = availableWidth >= 440;
@@ -819,13 +823,12 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                         shadows: shadow,
                       ),
                     ),
-                    Text(
-                      '第 ${session.episode.number} 集',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    PlaybackFileLabel(
+                      episode: session.episode,
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: .78),
                         fontSize: 12,
+                        height: 1.35,
                         shadows: shadow,
                       ),
                     ),

@@ -9,6 +9,7 @@ import 'package:media_kit/media_kit.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
+import '../detail/detail_routes.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
@@ -23,6 +24,7 @@ import 'mini_player.dart';
 import 'playback_sheets.dart';
 import 'playback_handle.dart';
 import 'player_lock.dart';
+import 'playback_file_label.dart';
 import 'player_overlays.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
@@ -621,12 +623,14 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                       mainAxisSize: MainAxisSize.min,
                       spacing: 16,
                       children: [
-                        Text(
-                          '第 ${session.detail.episodes[index].number} 集',
+                        PlaybackFileLabel(
+                          episode: session.detail.episodes[index],
+                          textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
+                            height: 1.35,
                           ),
                         ),
                         if (current) const CircularProgressIndicator(),
@@ -713,8 +717,10 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     final bottom = padding.bottom;
     final left = padding.left;
     final right = padding.right;
-    final headerHeight = (MediaQuery.textScalerOf(context).scale(28) + 28)
-        .clamp(56.0, 84.0);
+    final fileName = descriptiveEpisodeName(session.episode);
+    final headerHeight = fileName == null
+        ? (MediaQuery.textScalerOf(context).scale(28) + 28).clamp(56.0, 84.0)
+        : null;
     final locked = session.boostLocked;
     _syncSystemBars();
     return Stack(
@@ -1038,11 +1044,12 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                   shadows: shadow,
                 ),
               ),
-              Text(
-                '第 ${session.episode.number} 集',
+              PlaybackFileLabel(
+                episode: session.episode,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: .78),
                   fontSize: 12,
+                  height: 1.35,
                   shadows: shadow,
                 ),
               ),

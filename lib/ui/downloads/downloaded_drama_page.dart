@@ -15,6 +15,7 @@ import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
+import '../detail/detail_routes.dart';
 import '../detail/detail_page.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
@@ -956,6 +957,7 @@ class _EpisodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final episode = job.episode;
+    final fileName = descriptiveEpisodeName(episode);
     final meta = job.actualQuality > 0
         ? '${job.actualQuality}P · ${formatBytes(job.bytes)}'
         : formatBytes(job.bytes);
@@ -963,7 +965,7 @@ class _EpisodeCard extends StatelessWidget {
       button: true,
       checked: selected,
       label:
-          '第 ${episode.number} 集${episode.vip ? '，VIP' : ''}'
+          '${fileName ?? '第 ${episode.number} 集'}${episode.vip ? '，VIP' : ''}'
           '${watching ? '，看到这里' : ''}，$meta',
       excludeSemantics: true,
       child: FocusRing(
@@ -998,11 +1000,15 @@ class _EpisodeCard extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                '第 ${episode.number} 集',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                fileName ?? '第 ${episode.number} 集',
+                                softWrap: fileName != null,
+                                maxLines: fileName == null ? 1 : null,
+                                overflow: fileName == null
+                                    ? TextOverflow.ellipsis
+                                    : TextOverflow.clip,
                                 style: const TextStyle(
                                   fontSize: 15,
+                                  height: 1.35,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),

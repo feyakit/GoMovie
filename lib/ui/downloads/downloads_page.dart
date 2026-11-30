@@ -8,6 +8,7 @@ import '../../merge_queue.dart';
 import '../../models.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
+import '../detail/detail_routes.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
@@ -849,7 +850,10 @@ class _JobRow extends StatelessWidget {
       _ => '',
     };
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
-    final title = '${job.drama.title} 第 ${job.episode.number} 集';
+    final fileName = descriptiveEpisodeName(job.episode);
+    final title = fileName == null
+        ? '${job.drama.title} 第 ${job.episode.number} 集'
+        : '${job.drama.title} · $fileName';
     return Semantics(
       label: '$title，$state${detail.isEmpty ? '' : '，$detail'}',
       checked: selected,
@@ -904,24 +908,35 @@ class _JobRow extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              Flexible(
-                                flex: 0,
-                                child: Text(
-                                  '第 ${job.episode.number} 集',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: colors.onSurfaceVariant,
+                              if (fileName == null)
+                                Flexible(
+                                  flex: 0,
+                                  child: Text(
+                                    '第 ${job.episode.number} 集',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
-                              ),
                               Flexible(
                                 flex: 0,
                                 child: SourceTag(job.drama.source),
                               ),
                             ],
                           ),
+                          if (fileName != null)
+                            Text(
+                              fileName,
+                              softWrap: true,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           LinearProgressIndicator(
                             value: job.converting ? converted : job.progress,
                             minHeight: 4,
@@ -1051,10 +1066,10 @@ class _MergeRow extends StatelessWidget {
                     children: [
                       Text(
                         task.fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
                         style: const TextStyle(
                           fontSize: 15,
+                          height: 1.35,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

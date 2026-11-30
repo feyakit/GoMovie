@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
+import 'playback_file_label.dart';
 import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'player_surface.dart';
@@ -312,72 +313,67 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Widget _header() {
     final colors = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 64,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
-        child: Row(
-          spacing: 8,
-          children: [
-            IconButton(
-              onPressed: _back,
-              icon: const Icon(Icons.arrow_back_rounded),
-              style: IconButton.styleFrom(fixedSize: const Size.square(44)),
-            ),
-            Expanded(
-              child: Text(
-                '${_drama.title} · 第 ${_playback.episode.number} 集',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+      child: Row(
+        spacing: 8,
+        children: [
+          IconButton(
+            onPressed: _back,
+            icon: const Icon(Icons.arrow_back_rounded),
+            style: IconButton.styleFrom(fixedSize: const Size.square(44)),
+          ),
+          Expanded(
+            child: PlaybackFileLabel(
+              episode: _playback.episode,
+              dramaTitle: _drama.title,
+              style: const TextStyle(
+                fontSize: 18,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            if (_selecting) ...[
-              Text(
-                '已选 ${_selected.length} 集',
-                style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+          ),
+          if (_selecting) ...[
+            Text(
+              '已选 ${_selected.length} 集',
+              style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+            ),
+            TextButton(onPressed: _endSelection, child: const Text('取消')),
+            TextButton(
+              onPressed: () => setState(() {
+                _selected.length == _episodes.length
+                    ? _selected.clear()
+                    : _selected.addAll(
+                        List.generate(_episodes.length, (index) => index),
+                      );
+              }),
+              child: Text(_selected.length == _episodes.length ? '取消全选' : '全选'),
+            ),
+            FilledButton.icon(
+              onPressed: _selected.isEmpty ? null : _download,
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text('下载'),
+            ),
+          ] else ...[
+            FollowPill(
+              store: widget.store,
+              drama: _drama,
+              radius: 10,
+              onToggled: _focus.requestFocus,
+            ),
+            Semantics(
+              label: '下载选集',
+              button: true,
+              excludeSemantics: true,
+              child: IconButton(
+                onPressed: _canDownload && _roomy ? _startSelection : null,
+                icon: const Icon(Icons.download_rounded),
+                style: IconButton.styleFrom(fixedSize: const Size.square(44)),
               ),
-              TextButton(onPressed: _endSelection, child: const Text('取消')),
-              TextButton(
-                onPressed: () => setState(() {
-                  _selected.length == _episodes.length
-                      ? _selected.clear()
-                      : _selected.addAll(
-                          List.generate(_episodes.length, (index) => index),
-                        );
-                }),
-                child: Text(
-                  _selected.length == _episodes.length ? '取消全选' : '全选',
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: _selected.isEmpty ? null : _download,
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('下载'),
-              ),
-            ] else ...[
-              FollowPill(
-                store: widget.store,
-                drama: _drama,
-                radius: 10,
-                onToggled: _focus.requestFocus,
-              ),
-              Semantics(
-                label: '下载选集',
-                button: true,
-                excludeSemantics: true,
-                child: IconButton(
-                  onPressed: _canDownload && _roomy ? _startSelection : null,
-                  icon: const Icon(Icons.download_rounded),
-                  style: IconButton.styleFrom(fixedSize: const Size.square(44)),
-                ),
-              ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

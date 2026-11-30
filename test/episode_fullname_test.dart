@@ -7,8 +7,12 @@ import 'package:gomovie_app/ui/app_scope.dart';
 import 'package:gomovie_app/ui/detail/detail_episode_grid.dart';
 import 'package:gomovie_app/ui/detail/detail_metrics.dart';
 import 'package:gomovie_app/ui/detail/detail_routes.dart';
+import 'package:flutter/services.dart';
 import 'package:gomovie_app/ui/detail/television_detail.dart';
+import 'package:gomovie_app/ui/netdisk/netdisk_page.dart';
 import 'package:gomovie_app/ui/player/episode_grid.dart';
+import 'package:gomovie_app/ui/player/playback_file_label.dart';
+import 'package:gomovie_app/ui/player/television_episode_panel.dart';
 
 import 'support/fakes.dart';
 
@@ -207,6 +211,14 @@ void main() {
   test('网盘原文件名在线路拆分后仍然完整', () {
     expect(compactEpisodeLabel(longName, 1), longName);
     expect(compactEpisodeLabel('第8集', 8), '8');
+    expect(
+      descriptiveEpisodeName(namedEpisode(1, '夸克网盘 · $longName')),
+      longName,
+    );
+    expect(
+      descriptiveEpisodeName(namedEpisode(8, '第8集', netdisk: false)),
+      isNull,
+    );
     final routes = extractDetailRoutes(longEpisodes);
     expect(routes.single.name, '夸克网盘');
     expect(routes.single.entries.map((entry) => entry.label), [
@@ -275,6 +287,87 @@ void main() {
       tester.getSize(cellOf('1', InkWell)).height,
       inInclusiveRange(40, 70),
     );
+  });
+
+  testWidgets('网盘解析文件列表完整换行长文件名', (tester) async {
+    setSurface(tester, const Size(390, 800));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              NetdiskFileRow(
+                index: 0,
+                name: longName,
+                sizeLabel: '4.3 GB',
+                onTap: () {},
+              ),
+              NetdiskFileRow(
+                index: 1,
+                name: secondName,
+                sizeLabel: '1.1 GB',
+                onTap: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expectRendersFully(tester, longName, minLines: 3);
+    expectRendersFully(tester, secondName, minLines: 3);
+    expectStacked(tester, longName, secondName, InkWell);
+  });
+
+  testWidgets('播放中的描述性文件名完整换行，数字集仍显示集数', (tester) async {
+    setSurface(tester, const Size(390, 800));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlaybackFileLabel(
+            episode: namedEpisode(1, '夸克网盘 · $longName'),
+            dramaTitle: '庆余年 第二季',
+            style: const TextStyle(fontSize: 18, height: 1.35),
+          ),
+        ),
+      ),
+    );
+    expectRendersFully(tester, '庆余年 第二季 · $longName', minLines: 3);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlaybackFileLabel(
+            episode: namedEpisode(4, '第4集', netdisk: false),
+            dramaTitle: '剧甲',
+            style: const TextStyle(fontSize: 18),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('剧甲 第 4 集'), findsOneWidget);
+  });
+
+  testWidgets('电视播放页选集面板看完全名并用方向键选中', (tester) async {
+    setSurface(tester, const Size(1280, 720));
+    final picked = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TelevisionEpisodePanel(
+          episodes: longEpisodes,
+          current: 0,
+          onPick: picked.add,
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expectRendersFully(tester, longName, minLines: 3);
+    expectRendersFully(tester, secondName, minLines: 3);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(picked, [1]);
   });
 
   testWidgets('电视详情页完整换行长文件名，数字选集保持多列', (tester) async {

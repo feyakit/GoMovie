@@ -12,11 +12,13 @@ import '../theme/motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'danmaku_overlay.dart';
 import 'fade_presence.dart';
+import 'playback_file_label.dart';
 import 'playback_handle.dart';
 import 'player_overlays.dart';
 import 'player_status.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
+import 'television_episode_panel.dart';
 
 enum _Menu { speed, quality, fit }
 
@@ -49,6 +51,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   final _previous = FocusNode();
   final _play = FocusNode();
   final _next = FocusNode();
+  final _episodesButton = FocusNode();
   final _danmaku = FocusNode();
   final _speed = FocusNode();
   final _quality = FocusNode();
@@ -68,6 +71,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   Duration _seekFrom = Duration.zero;
   int _seekOffset = 0;
   bool _seekShown = false;
+  bool _episodesOpen = false;
 
   PlaybackSession get _session => widget.handle.session;
 
@@ -97,6 +101,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       _previous,
       _play,
       _next,
+      _episodesButton,
       _danmaku,
       _speed,
       _quality,
@@ -149,6 +154,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       if (!mounted ||
           !_visible ||
           _menu != null ||
+          _episodesOpen ||
           !_session.player.state.playing ||
           _session.error != null) {
         return;
@@ -167,17 +173,43 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     if (_visible && !force) return _scheduleHide();
     setState(() => _visible = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _visible && _menu == null) _play.requestFocus();
+      if (mounted && _visible && _menu == null && !_episodesOpen) {
+        _play.requestFocus();
+      }
     });
     _scheduleHide();
   }
 
   void _back() {
-    if (_menu != null) {
+    if (_episodesOpen) {
+      _closeEpisodes();
+    } else if (_menu != null) {
       _closeMenu();
     } else if (_visible) {
       _hide();
     }
+  }
+
+  void _openEpisodes() {
+    if (_session.detail.episodes.isEmpty) return;
+    if (_menu != null) _closeMenu(refocus: false);
+    _hideTimer?.cancel();
+    setState(() {
+      _episodesOpen = true;
+      _visible = true;
+    });
+  }
+
+  void _closeEpisodes({bool refocus = true}) {
+    if (!_episodesOpen) return;
+    setState(() => _episodesOpen = false);
+    if (refocus) _episodesButton.requestFocus();
+    _scheduleHide();
+  }
+
+  void _pickEpisode(int index) {
+    _closeEpisodes();
+    if (index != _session.index) unawaited(_session.play(index));
   }
 
   void _step(int seconds) {
@@ -239,6 +271,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     _previous,
     _play,
     _next,
+    if (_session.detail.episodes.isNotEmpty) _episodesButton,
     if (_session.danmakuSupported) _danmaku,
     _speed,
     _quality,
@@ -246,6 +279,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   ];
 
   bool _enabled(FocusNode node) =>
+      node == _episodesButton && _session.detail.episodes.isNotEmpty ||
       node == _previous && _session.hasPrevious ||
       node == _next && _session.hasNext ||
       node == _speed && _session.ready ||
@@ -349,6 +383,15 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         _step(-10);
         return KeyEventResult.handled;
     }
+    if (_episodesOpen) {
+      if (key == LogicalKeyboardKey.escape ||
+          key == LogicalKeyboardKey.goBack ||
+          key == LogicalKeyboardKey.browserBack) {
+        if (down) _closeEpisodes();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (_menu case final menu?) return _menuKey(menu, key);
     final horizontal = key == LogicalKeyboardKey.arrowLeft
         ? -1
@@ -424,7 +467,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         builder: (context, _) {
           final failed = _session.error != null;
           return PopScope(
-            canPop: failed || !_visible && _menu == null,
+            canPop: failed || !_visible && _menu == null && !_episodesOpen,
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) _back();
             },
@@ -542,13 +585,13 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
           right: televisionInset,
           top: 27,
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 24,
             children: [
               Expanded(
-                child: Text(
-                  '${_session.detail.drama.title} 第 ${_session.episode.number} 集',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: PlaybackFileLabel(
+                  episode: _session.episode,
+                  dramaTitle: _session.detail.drama.title,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 24,
@@ -596,6 +639,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                 strong: true,
               ),
               _round(_next, Icons.skip_next_rounded, '下一集', () => _episode(1)),
+              if (_session.detail.episodes.isNotEmpty)
+                _pill(_episodesButton, '选集', '选集', _openEpisodes),
               const Spacer(),
               if (_session.danmakuSupported)
                 _pill(
@@ -635,7 +680,16 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
             ],
           ),
         ),
-        if (menu != null)
+        if (_episodesOpen)
+          Positioned.fill(
+            child: TelevisionEpisodePanel(
+              episodes: _session.detail.episodes,
+              current: _session.index,
+              onPick: _pickEpisode,
+              onClose: _closeEpisodes,
+            ),
+          ),
+        if (menu != null && !_episodesOpen)
           Positioned(
             left: 0,
             top: 0,

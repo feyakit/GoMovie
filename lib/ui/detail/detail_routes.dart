@@ -27,6 +27,19 @@ bool isDescriptiveEpisodeLabel(String rawLabel, int number) {
 String compactEpisodeLabel(String rawLabel, int number) =>
     isDescriptiveEpisodeLabel(rawLabel, number) ? rawLabel.trim() : '$number';
 
+/// 描述性资源的原名。数字选集返回 null，调用方继续显示「第 N 集」。
+String? descriptiveEpisodeName(Episode episode) {
+  var raw = episode.title.trim();
+  final sep = raw.indexOf(' · ');
+  if (sep > 0) {
+    final head = raw.substring(0, sep).trim();
+    final tail = raw.substring(sep + 3).trim();
+    if (head.isNotEmpty && tail.isNotEmpty) raw = tail;
+  }
+  if (!isDescriptiveEpisodeLabel(raw, episode.number)) return null;
+  return raw;
+}
+
 bool episodesUseDescriptiveLayout(Iterable<RouteEntry> entries) => entries.any(
   (entry) =>
       isNetdiskEpisode(entry.episode) ||
